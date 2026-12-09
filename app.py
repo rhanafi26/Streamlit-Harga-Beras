@@ -75,32 +75,34 @@ def create_sequences(X_scaled, y_scaled, window_size=7):
     return np.array(Xs), np.array(ys)
 
 
-def forecast_future(df_hist, horizon_days):
+@st.cache_data
+def forecast_future(_model, _scaler_X, _scaler_y, df_hist, horizon_days):
     """Recursive multi-step forecasting di luar rentang dataset."""
     history = df_hist.copy().sort_values("tanggal").reset_index(drop=True)
     last_date = history["tanggal"].iloc[-1]
 
-    # Generate tanggal hari kerja (Senin-Jumat) di luar dataset
+    med1_spread = float(
+        (history["harga_beras_medium1"] - history["harga_beras"]).tail(WINDOW_SIZE).mean()
+    )
+
     future_dates = pd.bdate_range(start=last_date + pd.Timedelta(days=1), periods=horizon_days)
     future_rows = []
 
     for next_date in future_dates:
-        # Ambil 7 baris terakhir sebagai window input LSTM
         win_df = history.iloc[-WINDOW_SIZE:][FEATURE_COLS]
-        win_scaled = scaler_X.transform(win_df)
+        win_scaled = _scaler_X.transform(win_df)
         win_input = np.expand_dims(win_scaled, axis=0)  # (1, 7, 13)
 
-        pred_scaled = model.predict(win_input, verbose=0)
-        pred_price = float(scaler_y.inverse_transform(pred_scaled)[0][0])
+        pred_scaled = _model.predict(win_input, verbose=0)
+        pred_price = float(_scaler_y.inverse_transform(pred_scaled)[0][0])
 
-        # Susun fitur baris baru secara rekursif untuk langkah berikutnya
         prices_series = history[TARGET_COL].tolist()
         med1_series = history["harga_beras_medium1"].tolist()
 
         new_row = {
             "tanggal": next_date,
             "harga_beras": pred_price,
-            "harga_beras_medium1": pred_price,
+            "harga_beras_medium1": pred_price + med1_spread,
             "lag_1": prices_series[-1],
             "lag_3": prices_series[-3] if len(prices_series) >= 3 else prices_series[-1],
             "lag_7": prices_series[-7] if len(prices_series) >= 7 else prices_series[-1],
@@ -173,7 +175,7 @@ with tab_future:
             help="Menggunakan hari kerja Senin–Jumat mengikuti pola pencatatan harga pasar."
         )
 
-        future_df = forecast_future(df_test, horizon)
+        future_df = forecast_future(model, scaler_X, scaler_y, df_test, horizon)
         last_actual_price = df_test[TARGET_COL].iloc[-1]
         end_pred_price = future_df[TARGET_COL].iloc[-1]
         end_pred_date = future_df["tanggal"].iloc[-1].strftime("%Y-%m-%d")
@@ -184,7 +186,6 @@ with tab_future:
             delta=f"{end_pred_price - last_actual_price:+,.2f} Rp vs {last_dataset_date}"
         )
 
-        # Pilih tanggal spesifik di luar dataset untuk dicek detailnya
         selected_future_date = st.selectbox(
             "Cek Detail Tanggal Target:",
             options=future_df["tanggal"].dt.strftime("%Y-%m-%d").tolist(),
@@ -194,7 +195,6 @@ with tab_future:
         st.success(f"Estimasi harga pada **{selected_future_date}**: **Rp {detail_row[TARGET_COL]:,.2f} / kg**")
 
     with col_ctrl2:
-        # Gabungkan 30 hari terakhir historis + hasil forecast masa depan
         recent_hist = df_test.tail(30)
         fig_fut = go.Figure()
         fig_fut.add_trace(
