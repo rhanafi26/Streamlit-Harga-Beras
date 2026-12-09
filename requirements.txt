@@ -1,7 +1,6 @@
-setuptools
 streamlit
 pandas
-numpy>=1.26.0,<2.0.0
+numpy<2.0.0
 scikit-learn
 statsmodels
 xgboost
