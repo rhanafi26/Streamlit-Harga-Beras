@@ -1,9 +1,7 @@
 streamlit
 pandas
-numpy<2.0.0
+numpy
 scikit-learn
-statsmodels
-xgboost
-tensorflow
+tensorflow-cpu
 plotly
 joblib
